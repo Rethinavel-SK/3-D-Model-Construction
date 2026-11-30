@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+*.egg-info/
+
+# Node
+node_modules/
+.npm-cache/
+dist/
+dist-ssr/
+*.local
+
+# Medical Data & Uploads
+data/uploads/*
+!data/uploads/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/models/*.pt
+data/models/*.pth
+data/models/*.onnx
+
+# Environment & Logs
+.env
+*.log
