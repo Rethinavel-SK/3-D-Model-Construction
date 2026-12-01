@@ -26,6 +26,10 @@ export const SliceViewer: React.FC = () => {
     brushAction,
     brushSize,
     brushLabel,
+    showUncertaintyOverlay,
+    uncertaintyOpacity,
+    uncertaintyHighOnly,
+    uncertaintySummary,
     setOrthogonalPlane,
     setCurrentSliceIndex,
     setWindowPreset,
@@ -44,6 +48,11 @@ export const SliceViewer: React.FC = () => {
   const sliceUrl = studyId
     ? api.getOrthogonalSliceUrl(studyId, orthogonalPlane, currentSliceIndex, windowCenter, windowWidth)
     : null;
+
+  const uncertaintyUrl =
+    studyId && showUncertaintyOverlay && uncertaintySummary?.available
+      ? api.getUncertaintySliceUrl(studyId, orthogonalPlane, currentSliceIndex, uncertaintyHighOnly)
+      : null;
 
   // Handle keyboard arrow navigation
   useEffect(() => {
@@ -190,6 +199,45 @@ export const SliceViewer: React.FC = () => {
               className="max-w-full max-h-[500px] object-contain rounded"
               draggable={false}
             />
+
+            {/* Synchronized AI Predictive Entropy Uncertainty Heatmap Overlay */}
+            {uncertaintyUrl && (
+              <img
+                src={uncertaintyUrl}
+                alt="AI Segmentation Uncertainty Overlay"
+                className="absolute inset-0 w-full h-full object-contain pointer-events-none rounded z-10"
+                style={{ opacity: uncertaintyOpacity }}
+                draggable={false}
+              />
+            )}
+
+            {/* Uncertainty overlay status badge */}
+            {showUncertaintyOverlay && (
+              <div className="absolute top-2 left-2 z-30 bg-slate-950/85 backdrop-blur-sm border border-slate-700/80 rounded-md px-2 py-1 text-[10px] flex items-center gap-2">
+                {uncertaintySummary?.available ? (
+                  <>
+                    <span className="text-slate-300 font-semibold">AI Uncertainty:</span>
+                    {!uncertaintyHighOnly && (
+                      <>
+                        <span className="flex items-center gap-1 text-cyan-400">
+                          <span className="w-2 h-2 rounded-full bg-cyan-400" /> Low
+                        </span>
+                        <span className="flex items-center gap-1 text-amber-400">
+                          <span className="w-2 h-2 rounded-full bg-amber-400" /> Mod
+                        </span>
+                      </>
+                    )}
+                    <span className="flex items-center gap-1 text-rose-400 font-semibold">
+                      <span className="w-2 h-2 rounded-full bg-rose-500" /> High
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-amber-300">
+                    AI Uncertainty Unavailable (Requires Trained Checkpoint)
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Manual brush overlay canvas */}
             {isEditMode && (

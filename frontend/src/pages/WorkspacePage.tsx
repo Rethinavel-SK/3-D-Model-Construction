@@ -55,7 +55,7 @@ export const WorkspacePage: React.FC = () => {
   }
 
   return (
-    <div className="flex-1 p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden h-[calc(100vh-4rem)]">
+    <div className="flex-1 p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden h-[calc(100vh-7.5rem)]">
       {/* LEFT PANEL: CT Slice Viewer (3.5 cols on desktop) */}
       <div className="lg:col-span-4 h-full flex flex-col overflow-hidden min-h-[420px]">
         <SliceViewer />

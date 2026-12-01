@@ -2,6 +2,7 @@ import os
 import glob
 import io
 import base64
+import shutil
 from typing import List, Dict, Any, Optional, Tuple
 import numpy as np
 from PIL import Image

@@ -7,6 +7,13 @@ import {
   MeshResponse,
   QualityReport
 } from '../types/dicom';
+import {
+  UncertaintyResponse,
+  UncertaintyMeshResponse,
+  QualityPredictionResponse,
+  LandmarkAnalysisResponse,
+  AiIntelligenceStatusResponse,
+} from '../types/aiIntelligence';
 
 // Determine API base URL dynamically
 const getApiBase = () => {
@@ -142,6 +149,52 @@ export const api = {
 
   checkBackendHealth: async () => {
     const resp = await apiClient.get('/health');
+    return resp.data;
+  },
+
+  // AI Intelligence Module endpoints
+  getAiIntelligenceStatus: async (studyId: string): Promise<AiIntelligenceStatusResponse> => {
+    const resp = await apiClient.get<AiIntelligenceStatusResponse>(`/ai-intelligence/${studyId}/status`);
+    return resp.data;
+  },
+
+  computeUncertainty: async (studyId: string): Promise<UncertaintyResponse> => {
+    const resp = await apiClient.post<UncertaintyResponse>(`/ai-intelligence/${studyId}/uncertainty`);
+    return resp.data;
+  },
+
+  getUncertaintySliceUrl: (
+    studyId: string,
+    plane: 'axial' | 'coronal' | 'sagittal',
+    sliceIndex: number,
+    highOnly: boolean = false
+  ): string => {
+    const base = getApiBase();
+    return `${base}/ai-intelligence/${studyId}/uncertainty/slice?plane=${plane}&slice_index=${sliceIndex}&high_only=${highOnly}`;
+  },
+
+  getUncertaintyMesh: async (
+    studyId: string,
+    highOnly: boolean = false
+  ): Promise<UncertaintyMeshResponse> => {
+    const resp = await apiClient.get<UncertaintyMeshResponse>(
+      `/ai-intelligence/${studyId}/uncertainty/mesh?high_only=${highOnly}`
+    );
+    return resp.data;
+  },
+
+  predictReconstructionQuality: async (studyId: string): Promise<QualityPredictionResponse> => {
+    const resp = await apiClient.post<QualityPredictionResponse>(`/ai-intelligence/${studyId}/quality-prediction`);
+    return resp.data;
+  },
+
+  detectLandmarks: async (studyId: string): Promise<LandmarkAnalysisResponse> => {
+    const resp = await apiClient.post<LandmarkAnalysisResponse>(`/ai-intelligence/${studyId}/landmarks`);
+    return resp.data;
+  },
+
+  getUnifiedAiReport: async (studyId: string): Promise<any> => {
+    const resp = await apiClient.get(`/ai-intelligence/${studyId}/report`);
     return resp.data;
   }
 };

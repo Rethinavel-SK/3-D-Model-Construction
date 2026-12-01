@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 
 from app.api.dicom import router as dicom_router
 from app.api.reconstruction import router as recon_router
+from app.api.ai_intelligence import router as ai_intel_router
 
 app = FastAPI(
     title="Anatoma3D API",
@@ -25,6 +26,7 @@ app.add_middleware(
 # Register API routers
 app.include_router(dicom_router)
 app.include_router(recon_router)
+app.include_router(ai_intel_router)
 
 @app.get("/api/health")
 def health_check():

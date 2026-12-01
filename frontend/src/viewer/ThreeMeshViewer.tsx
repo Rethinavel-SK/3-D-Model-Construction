@@ -1,6 +1,6 @@
 import React, { useRef, useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { OrbitControls, Center, Grid, GizmoHelper, GizmoViewport } from '@react-three/drei';
+import { OrbitControls, Grid, GizmoHelper, GizmoViewport, Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import { useReconStore } from '../store/useReconStore';
 import { RotateCcw, Box, Eye, EyeOff, Download, Layers } from 'lucide-react';
@@ -12,6 +12,8 @@ interface MeshPieceProps {
   color: string;
   wireframe: boolean;
   name: string;
+  uncertaintyColors?: number[] | null;
+  opacity?: number;
 }
 
 const MeshPiece: React.FC<MeshPieceProps> = ({
@@ -20,7 +22,13 @@ const MeshPiece: React.FC<MeshPieceProps> = ({
   indices,
   color,
   wireframe,
+  uncertaintyColors,
+  opacity = 1.0,
 }) => {
+  const hasVertexColors = Boolean(
+    uncertaintyColors && uncertaintyColors.length === positions.length
+  );
+
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -29,17 +37,23 @@ const MeshPiece: React.FC<MeshPieceProps> = ({
     } else {
       geo.computeVertexNormals();
     }
+    if (uncertaintyColors && uncertaintyColors.length === positions.length) {
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(uncertaintyColors, 3));
+    }
     geo.setIndex(indices);
     return geo;
-  }, [positions, normals, indices]);
+  }, [positions, normals, indices, uncertaintyColors]);
 
   return (
     <mesh geometry={geometry} castShadow receiveShadow>
       <meshStandardMaterial
-        color={color}
+        color={hasVertexColors ? '#ffffff' : color}
+        vertexColors={hasVertexColors}
         roughness={0.35}
         metalness={0.15}
         wireframe={wireframe}
+        transparent={opacity < 1.0}
+        opacity={opacity}
         side={THREE.DoubleSide}
       />
     </mesh>
@@ -54,6 +68,13 @@ export const ThreeMeshViewer: React.FC = () => {
     showAxes,
     showScale,
     studyId,
+    showUncertaintyOverlay,
+    uncertaintyMeshData,
+    landmarkResult,
+    showLandmarks,
+    showMeasurements,
+    visibleLandmarks,
+    visibleMeasurements,
     toggleStructureVisibility,
     toggleWireframe,
     toggleAxes,
@@ -70,6 +91,23 @@ export const ThreeMeshViewer: React.FC = () => {
 
   const threejsData = meshResponse?.threejs_data;
   const hasMeshes = threejsData && Object.keys(threejsData).length > 0;
+
+  // Deterministic vertical offset so bottom of knee sits cleanly above Grid at y=-50
+  // and landmarks stay strictly locked to bone meshes when toggling visibility
+  const modelYOffset = useMemo(() => {
+    if (!threejsData) return 0;
+    let minY = Infinity;
+    Object.values(threejsData).forEach((d) => {
+      for (let i = 1; i < d.positions.length; i += 3) {
+        if (d.positions[i] < minY) minY = d.positions[i];
+      }
+    });
+    return Number.isFinite(minY) ? -minY - 35 : 0;
+  }, [threejsData]);
+
+  const uncertaintyActiveOnMesh = Boolean(
+    showUncertaintyOverlay && uncertaintyMeshData?.available
+  );
 
   // Aggregate statistics
   const totalVerts = useMemo(() => {
@@ -159,24 +197,91 @@ export const ThreeMeshViewer: React.FC = () => {
             <directionalLight position={[-100, -80, -100]} intensity={0.4} color="#60A5FA" />
             <pointLight position={[0, 0, 100]} intensity={0.5} />
 
-            <Center top>
-              <group>
-                {Object.entries(threejsData).map(([key, data]) => {
-                  if (visibleStructures[key] === false) return null;
+            <group position={[0, modelYOffset, 0]}>
+              {Object.entries(threejsData).map(([key, data]) => {
+                if (visibleStructures[key] === false) return null;
+                const uncColors = uncertaintyActiveOnMesh
+                  ? uncertaintyMeshData?.structures?.[key]?.vertex_colors || null
+                  : null;
+                return (
+                  <MeshPiece
+                    key={key}
+                    name={data.name}
+                    positions={data.positions}
+                    normals={data.normals}
+                    indices={data.indices}
+                    color={data.color}
+                    wireframe={wireframeMode}
+                    uncertaintyColors={uncColors}
+                    opacity={showLandmarks && landmarkResult ? 0.85 : 1.0}
+                  />
+                );
+              })}
+
+              {/* 3D Anatomical Landmarks synchronized in physical viewer space */}
+              {showLandmarks &&
+                landmarkResult?.landmarks.map((lm) => {
+                  if (visibleLandmarks[lm.id] === false) return null;
+                  const lmColor =
+                    lm.structure === 'femur'
+                      ? '#38BDF8'
+                      : lm.structure === 'tibia'
+                      ? '#34D399'
+                      : '#F59E0B';
                   return (
-                    <MeshPiece
-                      key={key}
-                      name={data.name}
-                      positions={data.positions}
-                      normals={data.normals}
-                      indices={data.indices}
-                      color={data.color}
-                      wireframe={wireframeMode}
-                    />
+                    <group key={lm.id} position={lm.viewer_coords}>
+                      <mesh>
+                        <sphereGeometry args={[2.6, 16, 16]} />
+                        <meshStandardMaterial
+                          color={lmColor}
+                          emissive={lmColor}
+                          emissiveIntensity={0.6}
+                        />
+                      </mesh>
+                      <Html distanceFactor={160} position={[0, 4, 0]} center>
+                        <div className="px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-700/80 text-[9px] font-mono text-slate-100 whitespace-nowrap shadow pointer-events-none">
+                          {lm.name}
+                        </div>
+                      </Html>
+                    </group>
                   );
                 })}
-              </group>
-            </Center>
+
+              {/* 3D Measurement Lines */}
+              {showMeasurements &&
+                landmarkResult?.measurements.map((m) => {
+                  if (visibleMeasurements[m.id] === false || !m.line_segments_viewer?.length) {
+                    return null;
+                  }
+                  return m.line_segments_viewer.map((seg, idx) => {
+                    if (seg.length !== 2) return null;
+                    const p1 = seg[0] as [number, number, number];
+                    const p2 = seg[1] as [number, number, number];
+                    const mid: [number, number, number] = [
+                      (p1[0] + p2[0]) / 2,
+                      (p1[1] + p2[1]) / 2,
+                      (p1[2] + p2[2]) / 2,
+                    ];
+                    return (
+                      <group key={`${m.id}-${idx}`}>
+                        <Line
+                          points={[p1, p2]}
+                          color="#FBBF24"
+                          lineWidth={2}
+                          dashed
+                          dashSize={2}
+                          gapSize={1}
+                        />
+                        <Html distanceFactor={160} position={mid} center>
+                          <div className="px-1.5 py-0.5 rounded bg-amber-950/95 border border-amber-500/60 text-[9px] font-mono font-bold text-amber-300 whitespace-nowrap shadow pointer-events-none">
+                            {m.value} {m.unit}
+                          </div>
+                        </Html>
+                      </group>
+                    );
+                  });
+                })}
+            </group>
 
             {showScale && (
               <Grid

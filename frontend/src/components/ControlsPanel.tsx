@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useReconStore } from '../store/useReconStore';
 import { api } from '../services/api';
+import { AiIntelligencePanel } from './AiIntelligencePanel';
 import {
   Brain,
   Sliders,
@@ -10,8 +11,6 @@ import {
   FileText,
   RefreshCw,
   Sparkles,
-  Info,
-  CheckCircle2,
   Trash2
 } from 'lucide-react';
 
@@ -27,7 +26,11 @@ export const ControlsPanel: React.FC = () => {
     segmentationResult,
     meshResponse,
     qualityReport,
+    rightPanelSection,
     isLoading,
+    setRightPanelSection,
+    setUncertaintySummary,
+    setUncertaintyMeshData,
     setSegmentationMethod,
     setThresholdLower,
     setThresholdUpper,
@@ -56,6 +59,16 @@ export const ControlsPanel: React.FC = () => {
         fill_holes: fillHoles,
       });
       setSegmentationResult(resp);
+      // Sync uncertainty summary automatically after segmentation
+      try {
+        const uncSummary = await api.computeUncertainty(studyId);
+        setUncertaintySummary(uncSummary);
+        if (!uncSummary.available) {
+          setUncertaintyMeshData(null);
+        }
+      } catch {
+        // Non-blocking
+      }
     } catch (err: any) {
       setError(err?.response?.data?.detail || 'Segmentation failed');
     } finally {
@@ -110,7 +123,35 @@ export const ControlsPanel: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#0E1522] rounded-xl border border-slate-800 shadow-xl overflow-y-auto p-4 gap-5">
+    <div className="flex flex-col h-full bg-[#0E1522] rounded-xl border border-slate-800 shadow-xl overflow-y-auto p-4 gap-4">
+      {/* Top Panel Mode Switcher: Reconstruction Controls vs AI Intelligence */}
+      <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-950 rounded-xl border border-slate-800 shrink-0">
+        <button
+          onClick={() => setRightPanelSection('controls')}
+          className={`text-xs py-2 font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+            rightPanelSection === 'controls'
+              ? 'bg-slate-800 text-cyan-400 shadow'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Sliders className="w-3.5 h-3.5" /> Pipeline
+        </button>
+        <button
+          onClick={() => setRightPanelSection('ai_intelligence')}
+          className={`text-xs py-2 font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+            rightPanelSection === 'ai_intelligence'
+              ? 'bg-blue-600 text-white shadow'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Brain className="w-3.5 h-3.5" /> AI Intelligence
+        </button>
+      </div>
+
+      {rightPanelSection === 'ai_intelligence' ? (
+        <AiIntelligencePanel />
+      ) : (
+        <>
       {/* 1. Segmentation Section */}
       <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
@@ -318,6 +359,8 @@ export const ControlsPanel: React.FC = () => {
         >
           <Trash2 className="w-3.5 h-3.5" /> Delete Study from Server (Privacy)
         </button>
+      )}
+        </>
       )}
     </div>
   );

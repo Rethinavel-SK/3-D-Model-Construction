@@ -13,6 +13,8 @@ class SegmentationService:
         self.volume_service = volume_service
         self.processed_dir = processed_dir
         self._mask_cache: Dict[str, Dict[str, Any]] = {}
+        # Cache of genuine AI probability maps & entropy per study
+        self._probability_cache: Dict[str, Dict[str, Any]] = {}
         # Undo history for manual edits: study_id -> list of previous mask copies
         self._undo_history: Dict[str, List[np.ndarray]] = {}
 
@@ -20,6 +22,41 @@ class SegmentationService:
         folder = os.path.join(self.processed_dir, study_id)
         os.makedirs(folder, exist_ok=True)
         return os.path.join(folder, "segmentation.npz")
+
+    def get_probability_path(self, study_id: str) -> str:
+        folder = os.path.join(self.processed_dir, study_id)
+        os.makedirs(folder, exist_ok=True)
+        return os.path.join(folder, "uncertainty_probs.npz")
+
+    def get_probability_data(self, study_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieve genuine AI softmax probability / entropy maps if cached."""
+        if study_id in self._probability_cache:
+            return self._probability_cache[study_id]
+        prob_path = self.get_probability_path(study_id)
+        if os.path.exists(prob_path):
+            try:
+                loaded = np.load(prob_path, allow_pickle=True)
+                data = {
+                    "entropy": loaded["entropy"],
+                    "probabilities": loaded["probabilities"] if "probabilities" in loaded else None,
+                    "method": str(loaded["method"]) if "method" in loaded else "predictive_entropy",
+                    "model_name": str(loaded["model_name"]) if "model_name" in loaded else "Knee-UNet-3D-MONAI",
+                }
+                self._probability_cache[study_id] = data
+                return data
+            except Exception:
+                return None
+        return None
+
+    def _clear_probability_cache(self, study_id: str) -> None:
+        if study_id in self._probability_cache:
+            del self._probability_cache[study_id]
+        prob_path = self.get_probability_path(study_id)
+        if os.path.exists(prob_path):
+            try:
+                os.remove(prob_path)
+            except Exception:
+                pass
 
     def run_segmentation(self, study_id: str, request: SegmentationRequest) -> SegmentationResponse:
         """
@@ -45,25 +82,45 @@ class SegmentationService:
             if models_info["ai_active"]:
                 ai_interface = KneeSegmentationModelInterface(models_info["active_checkpoint"])
                 try:
-                    seg_mask, uncertainty = ai_interface.predict(volume, tuple(spacing))
+                    ai_out = ai_interface.predict_with_probabilities(volume, tuple(spacing))
+                    seg_mask = ai_out["labels"]
+                    probs = ai_out["probabilities"]
+                    uncertainty = ai_out["entropy"]
                     is_ai = True
                     model_name = ai_interface.model_metadata["name"]
                     model_version = ai_interface.model_metadata["version"]
                     if uncertainty is not None:
                         uncertainty_available = True
                         confidence_score = float(1.0 - np.clip(np.mean(uncertainty), 0, 1))
-                    notes.append(f"AI segmentation completed using {model_name} v{model_version}.")
+                        prob_payload = {
+                            "entropy": uncertainty.astype(np.float32),
+                            "probabilities": probs.astype(np.float16),
+                            "method": ai_out["method"],
+                            "model_name": model_name,
+                        }
+                        self._probability_cache[study_id] = prob_payload
+                        np.savez_compressed(
+                            self.get_probability_path(study_id),
+                            entropy=prob_payload["entropy"],
+                            probabilities=prob_payload["probabilities"],
+                            method=prob_payload["method"],
+                            model_name=model_name,
+                        )
+                    notes.append(f"AI segmentation completed using {model_name} v{model_version} (probability maps preserved).")
                 except Exception as e:
                     notes.append(f"AI segmentation failed: {str(e)}. Automatically falling back to classical bone threshold segmentation.")
                     seg_mask = self._classical_threshold_segmentation(volume, spacing, request)
+                    self._clear_probability_cache(study_id)
                     notes.append("Applied classical bone threshold segmentation fallback.")
             else:
                 notes.append("No compatible AI checkpoint found in data/models/. Using classical anatomical thresholding pipeline.")
                 notes.append("To activate AI mode, supply a MONAI-compatible knee segmentation checkpoint.")
                 seg_mask = self._classical_threshold_segmentation(volume, spacing, request)
+                self._clear_probability_cache(study_id)
         else:
             # Mode 1: Classical Thresholding
             seg_mask = self._classical_threshold_segmentation(volume, spacing, request)
+            self._clear_probability_cache(study_id)
             notes.append("Segmented using classical Hounsfield Unit thresholding and anatomical morphology.")
 
         # Calculate structure statistics

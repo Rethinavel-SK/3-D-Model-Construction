@@ -6,6 +6,12 @@ import {
   MeshResponse,
   QualityReport
 } from '../types/dicom';
+import {
+  UncertaintyResponse,
+  UncertaintyMeshResponse,
+  QualityPredictionResponse,
+  LandmarkAnalysisResponse,
+} from '../types/aiIntelligence';
 
 interface ReconState {
   // Active study & navigation
@@ -51,6 +57,21 @@ interface ReconState {
   qualityReport: QualityReport | null;
   isQualityModalOpen: boolean;
 
+  // AI Intelligence Module state
+  rightPanelSection: 'controls' | 'ai_intelligence';
+  aiIntelligenceTab: 'confidence' | 'quality' | 'anatomy';
+  showUncertaintyOverlay: boolean;
+  uncertaintyOpacity: number;
+  uncertaintyHighOnly: boolean;
+  uncertaintySummary: UncertaintyResponse | null;
+  uncertaintyMeshData: UncertaintyMeshResponse | null;
+  qualityPrediction: QualityPredictionResponse | null;
+  landmarkResult: LandmarkAnalysisResponse | null;
+  showLandmarks: boolean;
+  showMeasurements: boolean;
+  visibleLandmarks: Record<string, boolean>;
+  visibleMeasurements: Record<string, boolean>;
+
   // Global loading & errors
   isLoading: boolean;
   loadingMessage: string;
@@ -87,6 +108,22 @@ interface ReconState {
 
   setQualityReport: (report: QualityReport | null) => void;
   setQualityModalOpen: (open: boolean) => void;
+
+  // AI Intelligence Actions
+  setRightPanelSection: (sec: 'controls' | 'ai_intelligence') => void;
+  setAiIntelligenceTab: (tab: 'confidence' | 'quality' | 'anatomy') => void;
+  setShowUncertaintyOverlay: (show: boolean) => void;
+  setUncertaintyOpacity: (opacity: number) => void;
+  setUncertaintyHighOnly: (highOnly: boolean) => void;
+  setUncertaintySummary: (summary: UncertaintyResponse | null) => void;
+  setUncertaintyMeshData: (meshData: UncertaintyMeshResponse | null) => void;
+  resetUncertaintyVisualization: () => void;
+  setQualityPrediction: (pred: QualityPredictionResponse | null) => void;
+  setLandmarkResult: (res: LandmarkAnalysisResponse | null) => void;
+  setShowLandmarks: (show: boolean) => void;
+  setShowMeasurements: (show: boolean) => void;
+  toggleLandmarkVisibility: (id: string) => void;
+  toggleMeasurementVisibility: (id: string) => void;
 
   setLoading: (loading: boolean, message?: string) => void;
   setError: (err: string | null) => void;
@@ -130,6 +167,20 @@ export const useReconStore = create<ReconState>((set, get) => ({
 
   qualityReport: null,
   isQualityModalOpen: false,
+
+  rightPanelSection: 'controls',
+  aiIntelligenceTab: 'confidence',
+  showUncertaintyOverlay: false,
+  uncertaintyOpacity: 0.65,
+  uncertaintyHighOnly: false,
+  uncertaintySummary: null,
+  uncertaintyMeshData: null,
+  qualityPrediction: null,
+  landmarkResult: null,
+  showLandmarks: true,
+  showMeasurements: true,
+  visibleLandmarks: {},
+  visibleMeasurements: {},
 
   isLoading: false,
   loadingMessage: '',
@@ -230,6 +281,40 @@ export const useReconStore = create<ReconState>((set, get) => ({
   setQualityReport: (report) => set({ qualityReport: report }),
   setQualityModalOpen: (open) => set({ isQualityModalOpen: open }),
 
+  setRightPanelSection: (sec) => set({ rightPanelSection: sec }),
+  setAiIntelligenceTab: (tab) => set({ aiIntelligenceTab: tab }),
+  setShowUncertaintyOverlay: (show) => set({ showUncertaintyOverlay: show }),
+  setUncertaintyOpacity: (opacity) => set({ uncertaintyOpacity: opacity }),
+  setUncertaintyHighOnly: (highOnly) => set({ uncertaintyHighOnly: highOnly }),
+  setUncertaintySummary: (summary) => set({ uncertaintySummary: summary }),
+  setUncertaintyMeshData: (meshData) => set({ uncertaintyMeshData: meshData }),
+  resetUncertaintyVisualization: () =>
+    set({
+      showUncertaintyOverlay: false,
+      uncertaintyOpacity: 0.65,
+      uncertaintyHighOnly: false,
+    }),
+  setQualityPrediction: (pred) => set({ qualityPrediction: pred }),
+  setLandmarkResult: (res) => {
+    const vLms: Record<string, boolean> = {};
+    const vMeas: Record<string, boolean> = {};
+    if (res) {
+      res.landmarks.forEach((l) => { vLms[l.id] = true; });
+      res.measurements.forEach((m) => { vMeas[m.id] = true; });
+    }
+    set({ landmarkResult: res, visibleLandmarks: vLms, visibleMeasurements: vMeas });
+  },
+  setShowLandmarks: (show) => set({ showLandmarks: show }),
+  setShowMeasurements: (show) => set({ showMeasurements: show }),
+  toggleLandmarkVisibility: (id) =>
+    set((s) => ({
+      visibleLandmarks: { ...s.visibleLandmarks, [id]: !s.visibleLandmarks[id] },
+    })),
+  toggleMeasurementVisibility: (id) =>
+    set((s) => ({
+      visibleMeasurements: { ...s.visibleMeasurements, [id]: !s.visibleMeasurements[id] },
+    })),
+
   setLoading: (loading, message = '') => set({ isLoading: loading, loadingMessage: message }),
   setError: (err) => set({ errorMessage: err }),
 
@@ -242,6 +327,11 @@ export const useReconStore = create<ReconState>((set, get) => ({
       segmentationResult: null,
       meshResponse: null,
       qualityReport: null,
+      uncertaintySummary: null,
+      uncertaintyMeshData: null,
+      qualityPrediction: null,
+      landmarkResult: null,
+      showUncertaintyOverlay: false,
       errorMessage: null,
     }),
 }));
